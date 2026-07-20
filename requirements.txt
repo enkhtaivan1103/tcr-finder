@@ -1,0 +1,26 @@
+# Core
+pandas
+numpy
+scikit-learn
+biopython
+
+# Web app + API
+streamlit
+plotly
+fastapi
+uvicorn
+httpx
+requests
+
+# TCR construct assembly.
+# After installing, download the IMGT reference data once:
+#     stitchrdl -s human
+stitchr
+
+# ESM-2 embeddings. Only needed for the "esm2" featurisation option; the
+# blosum62 / physicochemical / one-hot options do not import these.
+torch
+transformers
+
+# Tests
+pytest
