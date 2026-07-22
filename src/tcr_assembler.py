@@ -173,6 +173,48 @@ class TCRAssembler:
             warnings.append(n)
         return seq, warnings
 
+    def stitch_chain_aa(self, v, j, cdr3, chain="beta"):
+        """
+        Return the full-length amino-acid sequence for a single chain.
+
+        Structure prediction works from the protein sequence, so this asks
+        stitchr for the translated chain directly ('-m AA') rather than
+        back-translating the nucleotide output.
+        """
+        cmd = [self.stitchr_path, "-v", str(v), "-j", str(j),
+               "-cdr3", str(cdr3), "-s", self.species, "-m", "AA"]
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except FileNotFoundError:
+            raise StitchrError(
+                "stitchr executable not found. Install with `pip install stitchr` "
+                "and run `stitchrdl -s human`.")
+        except subprocess.TimeoutExpired:
+            raise StitchrError(f"stitchr timed out stitching {chain} chain {v}/{j}.")
+
+        stdout = (result.stdout or "").strip()
+        stderr = (result.stderr or "").strip()
+        if "No species data detected" in (stdout + stderr):
+            raise StitchrError(
+                f"stitchr has no reference data for species '{self.species}'. "
+                f"Run `stitchrdl -s {self.species.lower()}` to download it.")
+        if result.returncode != 0:
+            raise StitchrError(
+                f"stitchr failed on {chain} chain (V={v}, J={j}, CDR3={cdr3}): "
+                f"{(stderr or stdout)[:300]}")
+
+        lines = [ln.strip() for ln in stdout.split("\n") if ln.strip()]
+        if lines and lines[0].startswith(">"):
+            lines = lines[1:]
+        seq = lines[0].upper() if lines else ""
+
+        invalid = set(seq) - set("ACDEFGHIKLMNPQRSTVWY")
+        if not seq or invalid:
+            raise StitchrError(
+                f"stitchr did not return a valid protein sequence for the "
+                f"{chain} chain (V={v}, J={j}, CDR3={cdr3}).")
+        return seq
+
     # --- Full construct ---------------------------------------------------
 
     def assemble_full_construct(self, v_alpha, j_alpha, cdr3_alpha,

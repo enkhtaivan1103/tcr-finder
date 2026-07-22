@@ -10,9 +10,13 @@ from src.classifier import TCRClassifier
 from src.hla_data import UnknownAlleleError
 from src.preprocessor import TCRPreprocessor
 from src.repertoire_analyzer import RepertoireAnalyzer
+from src.structure_predictor import (
+    StructurePredictionError,
+    TCRStructurePredictor,
+)
 from src.tcr_assembler import StitchrError, TCRAssembler
 
-app = FastAPI(title="TCR Sequence Finder API", version="1.1.0")
+app = FastAPI(title="TCR Sequence Finder API", version="1.2.0")
 
 # Global instances in memory (simulating a backend model registry)
 MODELS = {
@@ -21,6 +25,10 @@ MODELS = {
     "antigens": [],
     "metrics": {},
 }
+
+# Structure prediction loads ~0.5 GB of weights on first use, so keep one
+# instance alive across requests rather than rebuilding it each call.
+STRUCTURE_PREDICTOR = TCRStructurePredictor()
 
 
 # --- Pydantic Schemas ---
@@ -62,10 +70,24 @@ class AssembleRequest(BaseModel):
     add_stop: bool = True
 
 
+class StructureRequest(BaseModel):
+    # Provide either V/J/CDR3 genes for both chains, or full-length alpha/beta
+    # protein sequences directly. Genes are translated with stitchr.
+    v_alpha: Optional[str] = None
+    j_alpha: Optional[str] = None
+    cdr3_alpha: Optional[str] = None
+    v_beta: Optional[str] = None
+    j_beta: Optional[str] = None
+    cdr3_beta: Optional[str] = None
+    alpha_seq: Optional[str] = None
+    beta_seq: Optional[str] = None
+
+
 # --- Endpoints ---
 @app.get("/")
 def read_root():
     ok, msg = TCRAssembler().check_available()
+    struct_ok, struct_msg = STRUCTURE_PREDICTOR.check_available()
     return {
         "status": "online",
         "model_trained": MODELS["clf"] is not None,
@@ -73,6 +95,8 @@ def read_root():
         "antigens": MODELS["antigens"],
         "stitchr_available": ok,
         "stitchr_message": msg,
+        "structure_available": struct_ok,
+        "structure_message": struct_msg,
     }
 
 
@@ -195,6 +219,46 @@ def assemble_tcr(req: AssembleRequest):
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Assembly failed: {e}")
+
+
+@app.post("/api/v1/predict/structure")
+def predict_structure(req: StructureRequest):
+    """
+    Predict a 3D structure for the given TCR with TCRBuilder2.
+
+    Unlike /tcr_structure, this models the actual entered TCR. It requires full
+    variable domains, so either paired alpha/beta sequences or V/J/CDR3 gene
+    annotations for both chains must be supplied. Peptide and HLA are not
+    modelled and no docking is performed.
+    """
+    ok, msg = STRUCTURE_PREDICTOR.check_available()
+    if not ok:
+        raise HTTPException(status_code=503, detail=msg)
+
+    have_genes = all([req.v_alpha, req.j_alpha, req.cdr3_alpha,
+                      req.v_beta, req.j_beta, req.cdr3_beta])
+    have_seqs = bool(req.alpha_seq and req.beta_seq)
+    if not (have_genes or have_seqs):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide paired alpha/beta sequences, or V/J/CDR3 gene "
+                   "annotations for both chains. A CDR3 alone is not enough — "
+                   "the full variable domain is required.")
+
+    try:
+        if have_seqs:
+            result = STRUCTURE_PREDICTOR.predict_from_sequences(
+                req.alpha_seq, req.beta_seq)
+        else:
+            result = STRUCTURE_PREDICTOR.predict_from_genes(
+                req.v_alpha, req.j_alpha, req.cdr3_alpha,
+                req.v_beta, req.j_beta, req.cdr3_beta)
+    except StructurePredictionError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Structure prediction failed: {e}")
+
+    return result
 
 
 @app.get("/api/v1/tcr_structure/{pdb_id}")

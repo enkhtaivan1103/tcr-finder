@@ -490,38 +490,80 @@ with tab3:
                                 st.error(f"API Error: {e}")
 
 with tab4:
-    st.header("🔗 pMHC Affinity & 3D Structure Test")
+    st.header("🔗 pMHC Affinity & Predicted 3D Structure")
     if st.session_state.get("model_trained", False):
+        st.markdown(
+            "The binding probability is a prediction from the trained affinity "
+            "model. The 3D structure is predicted **for the TCR you enter** with "
+            "TCRBuilder2 — it is a model of this receptor, not a stock reference."
+        )
+        if not backend_info.get("structure_available", False):
+            st.warning(
+                "⚠️ Structure prediction is unavailable on the backend: "
+                f"{backend_info.get('structure_message', '')} "
+                "The binding probability still works."
+            )
+
         col1, col2 = st.columns(2)
         with col1:
-            test_hla = st.selectbox("Select HLA Allele", options=COMMON_ALLELES,
+            st.markdown("**pMHC context** (for the binding score)")
+            test_hla = st.selectbox("HLA Allele", options=COMMON_ALLELES,
                                     index=COMMON_ALLELES.index("HLA-A*02:01")
                                     if "HLA-A*02:01" in COMMON_ALLELES else 0)
             test_peptide = st.text_input("Peptide Sequence", value="GVYDGREHTV")
-            test_tcr = st.text_input("TCR CDR3 Sequence", value="CASSLGETQYF")
 
-            if st.button("Calculate Affinity & Show Reference Complex"):
+            st.markdown("**TCR chains** (CDR3 drives the score; V/J genes are "
+                        "needed to model the full structure)")
+            bc1, bc2, bc3 = st.columns([2, 1, 1])
+            test_tcr = bc1.text_input("CDR3 β", value="CASSLGETQYF")
+            v_beta = bc2.text_input("V β", value="TRBV19")
+            j_beta = bc3.text_input("J β", value="TRBJ1-1")
+            ac1, ac2, ac3 = st.columns([2, 1, 1])
+            cdr3_alpha = ac1.text_input("CDR3 α", value="CAVMDSNYQLIW")
+            v_alpha = ac2.text_input("V α", value="TRAV12-1")
+            j_alpha = ac3.text_input("J α", value="TRAJ33")
+
+            predict_structure = st.checkbox(
+                "Predict 3D structure (~10 s)", value=True,
+                disabled=not backend_info.get("structure_available", False))
+
+            if st.button("Calculate Affinity & Predict Structure"):
+                st.session_state.pop("pdb_content", None)
+                st.session_state.pop("structure_info", None)
+                st.session_state.pop("structure_error", None)
                 try:
-                    payload = {
-                        "tcr": test_tcr,
-                        "peptide": test_peptide,
-                        "hla": test_hla,
-                        "feat_method": feat_method,
-                    }
                     resp = httpx.post(
-                        f"{API_URL}/api/v1/predict/affinity", json=payload, timeout=120)
+                        f"{API_URL}/api/v1/predict/affinity", timeout=120, json={
+                            "tcr": test_tcr, "peptide": test_peptide,
+                            "hla": test_hla, "feat_method": feat_method})
                     if resp.status_code == 200:
                         st.session_state.current_aff_score = resp.json()["binding_probability"]
-                        resp_pdb = httpx.get(
-                            f"{API_URL}/api/v1/tcr_structure/3QDG", timeout=60)
-                        if resp_pdb.status_code == 200:
-                            st.session_state.pdb_content = resp_pdb.json()["pdb_content"]
                     else:
                         st.error(
                             f"Affinity prediction failed: "
                             f"{resp.json().get('detail', resp.text)}")
                 except Exception as e:
-                    st.error(f"API Error: {e}")
+                    st.error(f"API Error (affinity): {e}")
+
+                if predict_structure:
+                    with st.spinner("Predicting TCR structure with TCRBuilder2..."):
+                        try:
+                            resp = httpx.post(
+                                f"{API_URL}/api/v1/predict/structure", timeout=300,
+                                json={
+                                    "v_alpha": v_alpha, "j_alpha": j_alpha,
+                                    "cdr3_alpha": cdr3_alpha,
+                                    "v_beta": v_beta, "j_beta": j_beta,
+                                    "cdr3_beta": test_tcr})
+                            if resp.status_code == 200:
+                                d = resp.json()
+                                st.session_state.pdb_content = d["pdb_content"]
+                                st.session_state.structure_info = d
+                            else:
+                                st.session_state.structure_error = (
+                                    resp.json().get("detail", resp.text))
+                        except Exception as e:
+                            st.session_state.structure_error = str(e)
 
         with col2:
             if "current_aff_score" in st.session_state:
@@ -533,15 +575,25 @@ with tab4:
                         "flagged during training — treat it as unreliable. "
                         f"{am['warning']}"
                     )
-                if "pdb_content" in st.session_state:
-                    st.markdown("### Reference TCR-pMHC Complex (PDB 3QDG)")
-                    st.caption(
-                        "This is an experimentally solved 1G4/NY-ESO-1 complex "
-                        "shown for orientation. It is **not** a structure of the "
-                        "TCR entered above — no structure prediction is performed."
-                    )
-                    st.markdown("**Green**: TCR alpha | **Blue**: TCR beta | **Red**: peptide")
-                    render_3d_complex(st.session_state.pdb_content)
+
+            if st.session_state.get("structure_error"):
+                st.error(f"Structure prediction failed: {st.session_state.structure_error}")
+            elif "pdb_content" in st.session_state:
+                info = st.session_state.get("structure_info", {})
+                st.markdown("### Predicted TCR Structure")
+                st.caption(
+                    f"Modelled with {info.get('method', 'TCRBuilder2')} from the "
+                    f"entered α/β sequences ({info.get('alpha_len', '?')} + "
+                    f"{info.get('beta_len', '?')} aa, {info.get('n_atoms', '?')} "
+                    f"atoms). This is the variable region of **this TCR**; peptide "
+                    f"and HLA are not modelled."
+                )
+                st.markdown("**Green**: TCR α chain | **Blue**: TCR β chain")
+                render_3d_complex(st.session_state.pdb_content)
+                st.download_button(
+                    "Download predicted structure (PDB)",
+                    data=st.session_state.pdb_content,
+                    file_name=f"{test_tcr}_predicted.pdb", mime="chemical/x-pdb")
     else:
         st.info("Train the model in the 'Training' tab to enable Affinity and 3D Structure Testing.")
 
@@ -566,10 +618,33 @@ with tab5:
     with st.expander("🔗 pMHC Tripartite Affinity Prediction"):
         st.markdown("""
         ### **Tripartite Featurization Strategy**
-        T-cell activation depends on the complex structural compatibility between:
+        T-cell activation depends on the compatibility between:
         1. **TCR CDR3 sequence** (20 residues representation)
         2. **Cancer Epitope / Peptide sequence** (15 residues representation)
-        3. **HLA MHC Allele** (represented via a 34-residue physical pocket pseudo-sequence)
-        
-        The model concatenates these feature vectors into a single feature set and predicts structural affinity probabilities.
+        3. **HLA MHC Allele** (a 34-residue pocket pseudo-sequence derived from
+           the IPD-IMGT/HLA alignments)
+
+        The model concatenates these feature vectors and predicts a binding
+        probability. This is a sequence-based score, not a physical docking
+        energy.
+        """)
+
+    with st.expander("🧬 Predicted TCR Structure (TCRBuilder2)"):
+        st.markdown("""
+        ### **Structure prediction, not a reference lookup**
+        The 3D view on the Affinity tab is produced by **TCRBuilder2**
+        (ImmuneBuilder), a deep-learning model that predicts the coordinates of
+        the TCR variable domains directly from sequence, followed by an OpenMM
+        energy-minimisation refinement step.
+
+        - **Input**: the full α and β variable domains, built from the entered
+          V/J genes and CDR3 loops via stitchr (`-m AA`). A CDR3 alone is not
+          enough — the whole domain is required to fold.
+        - **Output**: an all-atom model of *this* receptor (chains A = α, B = β).
+        - **Scope**: the TCR only. The peptide and HLA are **not** modelled and
+          no TCR–pMHC docking is performed, so the structure shows the receptor,
+          not the ternary complex.
+
+        This replaces the earlier behaviour, which always displayed one fixed
+        experimental complex (PDB 3QDG) regardless of the TCR entered.
         """)

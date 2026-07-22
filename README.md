@@ -27,6 +27,7 @@ app.py  ──HTTP──▶  main_api.py  ──▶  src/
 | `src/sequence_grouping.py` | Similarity-aware grouping for leak-free splits |
 | `src/repertoire_analyzer.py` | Expansion index and candidate ranking |
 | `src/tcr_assembler.py` | Full-length α–2A–β constructs via stitchr |
+| `src/structure_predictor.py` | Predicts the entered TCR's 3D structure (TCRBuilder2) |
 | `src/hla_data.py` | HLA class I pseudo-sequence lookup |
 
 ## Setup
@@ -36,10 +37,16 @@ python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 stitchrdl -s human                 # one-time IMGT reference download
+brew install hmmer                 # or: apt-get install hmmer (for anarci)
 ```
 
 `stitchrdl` is required for DNA assembly. Without it the assembly endpoint
 returns a 503 explaining what to run — it will not emit a placeholder sequence.
+
+Structure prediction (the 3D view on the Affinity tab) needs a HMMER binary on
+PATH for `anarci`; the TCRBuilder2 weights (~0.5 GB) download on first use. If
+any of this is missing, the affinity score still works and the 3D view reports
+that prediction is unavailable rather than failing.
 
 Optionally build a real library (downloads ~35 MB):
 
@@ -110,8 +117,13 @@ dominates it, because essentially every TCR in such a library is a binder.
 derived from the IPD-IMGT/HLA protein alignments; an unrecognised or class II
 allele raises rather than silently substituting a common allele's groove.
 
-**The 3D view is a reference structure.** PDB 3QDG is a solved 1G4/NY-ESO-1
-complex shown for orientation. No structure prediction is performed.
+**The 3D view is a real prediction of the entered TCR.** TCRBuilder2
+(ImmuneBuilder) models the α and β variable domains from the entered V/J genes
+and CDR3 loops, refined with OpenMM — changing the TCR changes the structure.
+It models the receptor only: the peptide and HLA are not included and no
+TCR–pMHC docking is performed, so it is not a structure of the ternary complex.
+Requires the `ImmuneBuilder`/`anarci`/`openmm`/`pdbfixer` stack and a HMMER
+binary; the app falls back to reporting unavailability if they are absent.
 
 **Mock data mode** generates random strings with a motif inserted. It exercises
 the interface; it does not reproduce real repertoire statistics, and models

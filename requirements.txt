@@ -22,5 +22,15 @@ stitchr
 torch
 transformers
 
+# TCR 3D structure prediction (Affinity tab). TCRBuilder2 predicts the entered
+# TCR's variable domains from sequence. anarci numbers the chains and needs a
+# HMMER binary on PATH (`brew install hmmer` / `apt-get install hmmer`); openmm
+# and pdbfixer perform the refinement step. Weights (~0.5 GB) download on first
+# prediction. Optional — the app degrades gracefully without them.
+ImmuneBuilder
+anarci
+openmm
+pdbfixer
+
 # Tests
 pytest
