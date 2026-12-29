@@ -83,6 +83,25 @@ def grouping_summary(labels):
     }
 
 
+def dominant_family_fraction(sequences):
+    """
+    Share of the distinct sequences that fall in the largest edit-distance-1
+    component, or None for an empty input.
+
+    Repertoires converge on shared motifs but stay diverse, so their largest
+    such component covers a few percent of the unique CDR3s. A set produced by
+    mutating one receptor residue by residue collapses into a single component
+    covering most of them. That gap is what tells a designed variant library
+    apart from sequences collected from donors, and it decides whether a
+    binder/non-binder model is separating binding from provenance.
+    """
+    seqs = list(dict.fromkeys(str(s) for s in sequences))
+    if not seqs:
+        return None
+    summary = grouping_summary(cluster_by_edit_distance(seqs))
+    return summary["largest_cluster"] / summary["n_sequences"]
+
+
 def make_groups(sequences, mode="cdr3", max_cluster_fraction=0.5):
     """
     Produce split groups for a leak-free evaluation.

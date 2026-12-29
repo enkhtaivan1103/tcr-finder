@@ -104,3 +104,6 @@ processed_tcr_library.csv
 # The HLA pseudo-sequence table under src/resources IS tracked: it is derived
 # reference data the affinity model cannot run without.
 !src/resources/*.tsv
+
+# macOS
+.DS_Store

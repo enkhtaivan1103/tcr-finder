@@ -1,36 +1,85 @@
+# Every version here is pinned exactly. A random forest's splits, an ESM-2
+# embedding and an MHCflurry score all move with their library's version, so an
+# unpinned install six months from now reproduces the code and not the numbers.
+# Upgrade deliberately: change the pin, run `pytest`, commit the two together.
+#
+# This is the full environment. CI installs the subset in requirements-ci.txt
+# instead; tests/test_requirements.py fails if that subset drifts from these
+# pins. Tested on Python 3.13.
+
 # Core
-pandas
-numpy
-scikit-learn
-biopython
+pandas==3.0.2
+numpy==2.4.4
+scikit-learn==1.8.0
+biopython==1.87
 
 # Web app + API
-streamlit
-plotly
-fastapi
-uvicorn
-httpx
-requests
+streamlit==1.56.0
+plotly==6.6.0
+fastapi==0.139.0
+uvicorn==0.51.0
+httpx==0.28.1
+requests==2.33.1
 
 # TCR construct assembly.
 # After installing, download the IMGT reference data once:
 #     stitchrdl -s human
-stitchr
+stitchr==1.3.1
+
+# Simulated repertoires and affinity-model non-binders. OLGA samples the V(D)J
+# recombination process from a pretrained human TRB model that ships with the
+# package, so sequences carry real germline V/J ends and realistic junctions and
+# nothing has to be trained or downloaded. Optional — without it the app hides
+# the simulated repertoire option and falls back to library-derived negatives.
+olga==1.3.0
 
 # ESM-2 embeddings. Only needed for the "esm2" featurisation option; the
 # blosum62 / physicochemical / one-hot options do not import these.
-torch
-transformers
+torch==2.11.0
+transformers==5.4.0
 
 # TCR 3D structure prediction (Affinity tab). TCRBuilder2 predicts the entered
 # TCR's variable domains from sequence. anarci numbers the chains and needs a
 # HMMER binary on PATH (`brew install hmmer` / `apt-get install hmmer`); openmm
 # and pdbfixer perform the refinement step. Weights (~0.5 GB) download on first
 # prediction. Optional — the app degrades gracefully without them.
-ImmuneBuilder
-anarci
-openmm
-pdbfixer
+#
+# The same openmm/pdbfixer pair does TCR-pMHC pose refinement (src/docking.py),
+# which is why that feature needs no dependency of its own: it minimises the
+# assembled complex with Amber ff14SB and GBn2 implicit solvent and scores the
+# interface it settles into. It runs on whatever OpenMM platform is present -
+# seconds per pose on a GPU one, a minute or two on CPU.
+#
+# anarci is the exception to "optional": src/germline.py reads its germline
+# tables to resolve CDR1/CDR2 for a V gene and has no fallback, so the germline
+# tests fail rather than skip without it. That import is pure data and needs no
+# HMMER; only chain numbering does.
+ImmuneBuilder==1.2
+anarci==2026.2.13.2
+openmm==8.5.2
+pdbfixer==1.12.0
+
+# Neighbour searches and array maths for pose refinement. Already present as a
+# scikit-learn dependency; pinned here because src/docking.py imports it
+# directly rather than by accident.
+scipy==1.17.1
 
 # Tests
-pytest
+pytest==9.1.1
+
+# Peptide-MHC presentation (the "pMHC Presentation" tab, and the presentation
+# gate on the Affinity tab). MHCflurry 2.0 answers whether an allele displays a
+# peptide at all, which is a different question from whether a TCR recognises
+# it. Optional - without it the tab reports unavailability and nothing else
+# changes.
+#
+# TensorFlow is a large dependency and MHCflurry does not pull it in itself.
+# The weights (~330 MB) are fetched with:
+#     mhcflurry-downloads fetch models_class1_presentation
+# On Python 3.13 that command is broken upstream (it imports `pipes`, removed
+# from the stdlib in 3.13). Until that is fixed, unpack the release tarball by
+# hand into the MHCflurry data directory - `python -c "from
+# mhcflurry.downloads import get_downloads_dir; print(get_downloads_dir())"`
+# prints where. Only the downloader is affected; prediction works normally.
+mhcflurry==2.2.1
+tensorflow==2.21.0

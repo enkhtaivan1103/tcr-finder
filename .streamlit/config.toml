@@ -1,6 +1,20 @@
+# Both appearances are defined, so the viewer can pick Light, Dark or System
+# under ☰ → Settings → Appearance. Pinning colours in a bare [theme] section
+# instead would force one appearance on everyone and make that menu a no-op.
+#
+# These values are mirrored in src/theme.py, which paints the parts Streamlit
+# does not theme (the custom CSS, the 3Dmol canvas). Change one, change both.
 [theme]
+font = "sans serif"
+
+[theme.dark]
 primaryColor = "#00D1FF"
 backgroundColor = "#0E1117"
 secondaryBackgroundColor = "#1A1C23"
 textColor = "#FAFAFA"
-font = "sans serif"
+
+[theme.light]
+primaryColor = "#0077B6"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5FA"
+textColor = "#12171F"

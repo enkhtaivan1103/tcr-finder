@@ -37,31 +37,42 @@ class TCRFeaturizer:
         self.max_len = max_len
         self.blosum62 = substitution_matrices.load("BLOSUM62")
 
+    @staticmethod
+    def _aligned_rows(sequence, target_len):
+        """
+        Place each residue in its row, splitting the padding across the middle.
+
+        Both ends of a CDR3 are germline — the V-side C/`CAS…` and the J-side
+        `…F` — and the length varies in the hypervariable middle between them.
+        Padding on the right instead puts those anchors in a different row for
+        every length, so one column holds the V stem of a 20-mer and mid-loop
+        of a 12-mer, and no column means the same thing across the library.
+        Splitting the pad pins both anchors to fixed rows and lines the
+        contact residues up against the gap from either side.
+
+        Over-length sequences lose residues from the middle for the same
+        reason: the library admits CDR3s up to 25 residues while the chain
+        block is 20, and truncating the tail would drop the J anchor.
+        """
+        kept = min(len(sequence), target_len)
+        n_left = (kept + 1) // 2
+        n_right = kept - n_left
+        for i, aa in enumerate(sequence[:n_left]):
+            yield i, aa
+        for i, aa in enumerate(sequence[len(sequence) - n_right:]):
+            yield target_len - n_right + i, aa
+
     def encode_one_hot(self, sequence):
         """Simple one-hot encoding with padding."""
-        encoding = np.zeros((self.max_len, len(self.AMINO_ACIDS)))
-        for i, aa in enumerate(sequence[:self.max_len]):
-            if aa in self.AMINO_ACIDS:
-                encoding[i, self.AMINO_ACIDS.index(aa)] = 1
-        return encoding.flatten()
+        return self.encode_sequence(sequence, method="one_hot")
 
     def encode_blosum62(self, sequence):
         """Encodes sequence using BLOSUM62 substitution matrix values."""
-        encoding = np.zeros((self.max_len, 20)) # Fixed width for standard AAs
-        for i, aa in enumerate(sequence[:self.max_len]):
-            if aa in self.AMINO_ACIDS:
-                for j, target_aa in enumerate(self.AMINO_ACIDS):
-                    encoding[i, j] = self.blosum62.get((aa, target_aa), -4)
-        return encoding.flatten()
+        return self.encode_sequence(sequence, method="blosum62")
 
     def encode_physicochemical(self, sequence):
         """Encodes sequence using properties (Hydrophobicity, pI, MW, etc.)."""
-        n_props = 5 # Number of properties in AA_PROPERTIES lists
-        encoding = np.zeros((self.max_len, n_props))
-        for i, aa in enumerate(sequence[:self.max_len]):
-            if aa in self.AA_PROPERTIES:
-                encoding[i, :] = self.AA_PROPERTIES[aa]
-        return encoding.flatten()
+        return self.encode_sequence(sequence, method="physicochemical")
 
     def encode_sequence(self, sequence, length=None, method="blosum62"):
         """Generic sequence encoder for any length and purpose."""
@@ -80,19 +91,19 @@ class TCRFeaturizer:
             return embeddings
         elif method == "blosum62":
             encoding = np.zeros((target_len, 20))
-            for i, aa in enumerate(sequence[:target_len]):
+            for i, aa in self._aligned_rows(sequence, target_len):
                 if aa in self.AMINO_ACIDS:
                     for j, target_aa in enumerate(self.AMINO_ACIDS):
                         encoding[i, j] = self.blosum62.get((aa, target_aa), -4)
         elif method == "physicochemical":
             n_props = 5
             encoding = np.zeros((target_len, n_props))
-            for i, aa in enumerate(sequence[:target_len]):
+            for i, aa in self._aligned_rows(sequence, target_len):
                 if aa in self.AA_PROPERTIES:
                     encoding[i, :] = self.AA_PROPERTIES[aa]
         else: # one-hot
             encoding = np.zeros((target_len, len(self.AMINO_ACIDS)))
-            for i, aa in enumerate(sequence[:target_len]):
+            for i, aa in self._aligned_rows(sequence, target_len):
                 if aa in self.AMINO_ACIDS:
                     encoding[i, self.AMINO_ACIDS.index(aa)] = 1
         return encoding.flatten()

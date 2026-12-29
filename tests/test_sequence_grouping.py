@@ -1,5 +1,6 @@
 from src.sequence_grouping import (
     cluster_by_edit_distance,
+    dominant_family_fraction,
     grouping_summary,
     make_groups,
 )
@@ -71,3 +72,21 @@ def test_summary_counts():
     assert s["n_clusters"] == 3
     assert s["largest_cluster"] == 2
     assert s["singletons"] == 2
+
+
+def test_mutational_scan_is_reported_as_one_family():
+    """A library built by substituting one position of a single receptor is
+    what makes a binder/non-binder model separable on sequence alone."""
+    scan = ["CASSLGETQYF"[:i] + aa + "CASSLGETQYF"[i + 1:]
+            for i in range(1, 10) for aa in "ACDEFGHIKLMNPQRSTVWY"]
+    assert dominant_family_fraction(scan) > 0.9
+
+
+def test_unrelated_sequences_have_no_dominant_family():
+    seqs = ["CASSLGETQYF", "CAVMDSNYQLIW", "CASSYSLGYTF", "CAWGQGTLVTVSS",
+            "CASSLAPGTTNEKLFF", "CAASGGSYIPTF"]
+    assert dominant_family_fraction(seqs) < 0.5
+
+
+def test_empty_input_has_no_fraction():
+    assert dominant_family_fraction([]) is None

@@ -1,0 +1,37 @@
+# What CI installs on every push: the dependencies the test suite needs in
+# order to run at all. Pins must match requirements.txt exactly —
+# tests/test_requirements.py fails if they drift.
+#
+# The heavy optional stack (torch, tensorflow, openmm, ImmuneBuilder, stitchr,
+# olga, mhcflurry) is left out on purpose: it is several GB and every module
+# that uses it imports it inside a function, so its tests skip instead of
+# failing. The cost is that this subset does NOT cover, in round numbers:
+#
+#     16  tests/test_tcr_assembler.py        stitchr + `stitchrdl -s human`
+#     13  tests/test_pmhc_binding.py         mhcflurry + tensorflow
+#     10  tests/test_docking.py              openmm + pdbfixer
+#      8  olga paths (simulator, app UI)     olga
+#      3  structure prediction               ImmuneBuilder + HMMER
+#
+# Those run in the `full` job in .github/workflows/tests.yml, which installs
+# requirements.txt. Run that one before releasing, not just the fast job.
+
+pandas==3.0.2
+numpy==2.4.4
+scikit-learn==1.8.0
+biopython==1.87
+
+streamlit==1.56.0
+plotly==6.6.0
+fastapi==0.139.0
+uvicorn==0.51.0
+httpx==0.28.1
+requests==2.33.1
+
+scipy==1.17.1
+
+# Not optional: src/germline.py reads anarci's germline tables with no
+# fallback. Pure data, so no HMMER binary is needed for this.
+anarci==2026.2.13.2
+
+pytest==9.1.1

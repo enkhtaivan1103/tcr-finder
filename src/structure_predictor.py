@@ -104,6 +104,10 @@ class TCRStructurePredictor:
             "chains": chains,
             "alpha_len": len(alpha_seq),
             "beta_len": len(beta_seq),
+            # The chains that were folded, echoed back so the caller can offer
+            # the sequence alongside the coordinates without re-deriving it.
+            "alpha_seq": str(alpha_seq).upper(),
+            "beta_seq": str(beta_seq).upper(),
             "source": "predicted",
             "method": "TCRBuilder2 (ImmuneBuilder)",
         }
